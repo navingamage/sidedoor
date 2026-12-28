@@ -136,7 +136,7 @@ func Launch(o Options) (*Browser, error) {
 		return fail(fmt.Errorf("starting %s: %w", o.Path, err))
 	}
 
-	b := &Browser{conn: newConn(out, in, o.Timeout), cmd: cmd, profile: profile, exited: make(chan struct{})}
+	b := &Browser{conn: newConn(out, in, max(o.Timeout, time.Minute)), cmd: cmd, profile: profile, exited: make(chan struct{})}
 	go func() {
 		cmd.Wait()
 		close(b.exited)
@@ -145,6 +145,8 @@ func Launch(o Options) (*Browser, error) {
 		b.Close()
 		return nil, fmt.Errorf("Chrome started but did not answer: %w", err)
 	}
+	// A first start on a cold, busy machine is slower than anything after it.
+	b.conn.timeout = o.Timeout
 	return b, nil
 }
 
