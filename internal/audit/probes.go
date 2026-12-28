@@ -22,11 +22,12 @@ func (a *auditor) probes() error {
 		{"on a slow connection", a.slow},
 		{"without JavaScript", a.noScript},
 		{"from the keyboard", a.keyboard},
+		{"with something typed", a.typed},
 	}
 	found := make([][]Finding, len(list))
 	errs := make([]error, len(list))
 	var wg sync.WaitGroup
-	a.o.Progress("trying it on a phone, on a slow connection, without JavaScript and from the keyboard")
+	a.o.Progress("trying it on a phone, on a slow connection, without JavaScript, from the keyboard and with something typed")
 	for i, probe := range list {
 		wg.Add(1)
 		go func() {
@@ -69,7 +70,7 @@ func (a *auditor) left(ctx *chrome.Context, p *chrome.Page, limit time.Duration)
 }
 
 func (a *auditor) phone(ctx *chrome.Context) ([]Finding, error) {
-	p, err := ctx.NewPage()
+	p, err := a.page(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +85,7 @@ func (a *auditor) phone(ctx *chrome.Context) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.photograph(p, shotPhone)
 	switch {
 	case s == nil:
 		return []Finding{{Check: "reach", Level: Fail, Summary: "The button disappears on a phone-sized screen.",
@@ -106,14 +108,24 @@ func (a *auditor) phone(ctx *chrome.Context) ([]Finding, error) {
 		return []Finding{{Check: "reach", Level: Fail, Summary: "On a phone the button scrolls out of reach.",
 			Fix: "Pin it with position: fixed, so it is there wherever the reader has got to."}}, nil
 	}
-	return []Finding{{Check: "reach", Level: Pass, Summary: "On a phone the button is always on screen."}}, nil
+	found := []Finding{{Check: "reach", Level: Pass, Summary: "On a phone the button is always on screen."}}
+	if s.W < target || s.H < target {
+		found = append(found, Finding{Check: "size", Level: Warn, Summary: fmt.Sprintf("On a phone the button is %.0f by %.0f, which is easy to miss with a shaking thumb.", s.W, s.H),
+			Fix: "Make it at least 44 by 44, with padding."})
+	} else {
+		found = append(found, Finding{Check: "size", Level: Pass, Summary: "On a phone the button is large enough to hit in a hurry."})
+	}
+	return found, nil
 }
+
+// target is the smallest comfortable touch target, in CSS pixels, from WCAG 2.5.5.
+const target = 44
 
 // slow holds back the destination's reply and photographs the screen. On a poor
 // connection the browser keeps showing the old page until the new one answers,
 // so a button that only navigates leaves the page up for as long as that takes.
 func (a *auditor) slow(ctx *chrome.Context) ([]Finding, error) {
-	p, err := ctx.NewPage()
+	p, err := a.page(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +188,7 @@ func (a *auditor) slow(ctx *chrome.Context) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.photograph(p, shotSlow)
 	after, err := ink(shot)
 	if err != nil {
 		return nil, err
@@ -217,7 +230,7 @@ func (a *auditor) title(ctx *chrome.Context, p *chrome.Page) (string, error) {
 }
 
 func (a *auditor) noScript(ctx *chrome.Context) ([]Finding, error) {
-	p, err := ctx.NewPage()
+	p, err := a.page(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -251,12 +264,109 @@ func (a *auditor) noScript(ctx *chrome.Context) ([]Finding, error) {
 	return []Finding{{Check: "script", Level: Warn, Summary: "The button does nothing until the page's scripts have loaded.", Fix: fix}}, nil
 }
 
+// focus presses Tab until it lands on the button, the way someone who does not
+// use a mouse would.
+func (a *auditor) focus(ctx *chrome.Context) (Finding, error) {
+	p, err := a.page(ctx, nil)
+	if err != nil {
+		return Finding{}, err
+	}
+	defer p.Close()
+	if err := a.open(p, a.start()); err != nil {
+		return Finding{}, err
+	}
+	if s, err := a.find(p); err != nil || s == nil {
+		return Finding{}, err
+	}
+	const limit, soon = 60, 5
+	for n := 1; n <= limit; n++ {
+		if err := p.Press("Tab", 9); err != nil {
+			return Finding{}, err
+		}
+		var there bool
+		if err := p.Eval(`(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; return !!el && (el === window.__sidedoor || window.__sidedoor.contains(el)) })()`, &there); err != nil {
+			return Finding{}, err
+		}
+		if !there {
+			continue
+		}
+		if n <= soon {
+			return Finding{Check: "focus", Level: Pass, Summary: fmt.Sprintf("Tab reaches the button on press %d.", n)}, nil
+		}
+		return Finding{Check: "focus", Level: Note, Summary: fmt.Sprintf("It takes %d presses of Tab to reach the button.", n),
+			Fix: "Put it first in the page. CSS can still place it anywhere."}, nil
+	}
+	return Finding{Check: "focus", Level: Warn, Summary: "The button cannot be reached with the Tab key.",
+		Fix: "Use a link or a button element, near the start of the page."}, nil
+}
+
+// typed leaves a page with something half written on it. Many forms ask "Leave
+// site?" at that point, which keeps the page up until somebody answers.
+func (a *auditor) typed(ctx *chrome.Context) ([]Finding, error) {
+	asked := false
+	p, err := a.page(ctx, func(kind string) {
+		a.mu.Lock()
+		asked = asked || kind == "beforeunload"
+		a.mu.Unlock()
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, at := range a.r.Pages {
+		if err := a.open(p, at); err != nil {
+			return nil, err
+		}
+		var box bool
+		err := p.Eval(`(() => { for (const el of document.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=email],input[type=search]')) {
+  const r = el.getBoundingClientRect();
+  if (r.width > 20 && r.height > 8 && !el.disabled && !el.readOnly) { el.focus(); return true }
+} return false })()`, &box)
+		if err != nil {
+			return nil, err
+		}
+		if !box {
+			continue
+		}
+		if err := p.Type("a"); err != nil {
+			return nil, err
+		}
+		s, err := a.find(p)
+		if err != nil || s == nil {
+			return nil, err
+		}
+		if err := a.press(p, s); err != nil {
+			return nil, err
+		}
+		a.left(ctx, p, 3*time.Second)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if asked {
+			return []Finding{{Check: "asks", Level: Fail, Summary: "With something typed on the page, the browser asks \"Leave site?\" and waits for an answer.",
+				Evidence: []string{"on " + short(at)}, Fix: "Remove the beforeunload handler before leaving, or let the exit button skip it."}}, nil
+		}
+		return []Finding{{Check: "asks", Level: Pass, Summary: "Leaves without a question, even with something typed on the page."}}, nil
+	}
+	return nil, nil // no page has anywhere to type
+}
+
 func (a *auditor) keyboard(ctx *chrome.Context) ([]Finding, error) {
+	focus, err := a.focus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found, err := a.shortcut(ctx)
+	if focus.Check != "" {
+		found = append(found, focus)
+	}
+	return found, err
+}
+
+func (a *auditor) shortcut(ctx *chrome.Context) ([]Finding, error) {
 	for _, k := range []struct {
 		name string
 		code int
 	}{{"Shift", 16}, {"Escape", 27}} {
-		p, err := ctx.NewPage()
+		p, err := a.page(ctx, nil)
 		if err != nil {
 			return nil, err
 		}

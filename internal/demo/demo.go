@@ -32,7 +32,12 @@ type variant struct {
 	bodyEnd     string
 	cookies     bool
 	advice      bool
+	message     bool // a box to write in, on a page that asks before it closes
 }
+
+// Many sites guard a half-written message this way.
+const messageForm = `<form><label>Send us a message <textarea name="message"></textarea></label></form>
+<script>document.querySelector('textarea').addEventListener('input', () => addEventListener('beforeunload', (e) => e.preventDefault()));</script>`
 
 var variants = []variant{
 	{
@@ -51,19 +56,21 @@ var variants = []variant{
 		exit:  `<a class="quick-exit" href="%s" target="_blank">Leave this site</a>`,
 	},
 	{
-		name:  "covered",
-		about: "a button that hides the page but forgets the tab title and the pages before it",
-		head:  `<style>.quick-exit{position:fixed;top:10px;right:10px;padding:14px;background:#b00020;color:#fff}</style>`,
-		exit:  `<a class="quick-exit" href="%s" onclick="event.preventDefault(); document.body.innerHTML=''; location.replace(this.href)">Exit this page</a>`,
+		name:    "covered",
+		about:   "a button that hides the page but forgets the tab title and the pages before it",
+		head:    `<style>.quick-exit{position:fixed;top:10px;right:10px;padding:14px;background:#b00020;color:#fff}</style>`,
+		exit:    `<a class="quick-exit" href="%s" onclick="event.preventDefault(); document.body.innerHTML=''; location.replace(this.href)">Exit this page</a>`,
+		message: true,
 	},
 	{
 		name:    "safe",
 		about:   "the button that `sidedoor button` prints",
 		head:    "<style>" + button.CSS + "</style><script src=\"/exit.js\" defer></script>",
-		exit:    button.Markup,
+		exit:    button.Markup("%s", "Exit this site"),
 		cookies: false,
 		bodyEnd: `<script>localStorage.setItem('last-guide', document.title); document.cookie = 'seen=1; max-age=86400; path=/';</script>`,
 		advice:  true,
+		message: true,
 	},
 }
 
@@ -139,7 +146,7 @@ func site(v variant, decoy string) http.Handler {
 				http.SetCookie(w, &http.Cookie{Name: "visitor", Value: "8841", Path: "/", MaxAge: 86400, HttpOnly: true})
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>%s</title>%s</head><body>\n%s\n<h1>%s</h1>\n<nav>",
+			fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>%s</title><style>body{font:16px/1.5 system-ui;max-width:44rem;margin:1rem auto;padding:0 1rem}</style>%s</head><body>\n%s\n<h1>%s</h1>\n<nav>",
 				html.EscapeString(p.title), v.head, fill(v.exit), html.EscapeString(p.title))
 			for _, l := range pages {
 				fmt.Fprintf(w, "<p><a href=\"%s\">%s</a></p>", l.path, html.EscapeString(l.title))
@@ -147,6 +154,9 @@ func site(v variant, decoy string) http.Handler {
 			fmt.Fprint(w, "</nav>")
 			for range 14 {
 				fmt.Fprintf(w, "<p>%s</p>\n", html.EscapeString(p.body))
+			}
+			if v.message {
+				fmt.Fprint(w, messageForm)
 			}
 			if v.advice {
 				fmt.Fprint(w, "<p>The exit button hides this page. It cannot clear your browser history. Use a private window, or delete the history yourself.</p>")

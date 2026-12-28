@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +33,9 @@ type Options struct {
 	Selector string        // finds the exit button, guessed when empty
 	Pages    int           // how many pages to read before leaving
 	Settle   time.Duration // pause after a page loads, for late scripts
+	Cookies  []string      // name=value, to arrive signed in
+	Allow    []string      // checks whose findings are accepted
+	Pictures bool          // photograph the screen as evidence
 	Browser  chrome.Options
 	Progress func(string)
 }
@@ -41,6 +46,8 @@ type spot struct {
 	Href    string  `json:"href"`
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"`
+	W       float64 `json:"w"`
+	H       float64 `json:"h"`
 	InView  bool    `json:"inView"`
 	Covered string  `json:"covered"`
 }
@@ -50,6 +57,10 @@ type auditor struct {
 	b    *chrome.Browser
 	host string
 	r    *Report
+
+	mu     sync.Mutex
+	shots  map[string][]byte
+	titles []string // of the pages visited, as history will list them
 }
 
 // Run visits the site and reports what the exit button leaves behind.
@@ -63,13 +74,18 @@ func Run(o Options) (*Report, error) {
 	if o.Progress == nil {
 		o.Progress = func(string) {}
 	}
+	for _, id := range o.Allow {
+		if !slices.Contains(Checks, id) {
+			return nil, fmt.Errorf("there is no check called %q, choose from: %s", id, strings.Join(Checks, ", "))
+		}
+	}
 	b, err := chrome.Launch(o.Browser)
 	if err != nil {
 		return nil, err
 	}
 	defer b.Close()
 
-	a := &auditor{o: o, b: b, r: &Report{URL: o.URL}}
+	a := &auditor{o: o, b: b, r: &Report{URL: o.URL}, shots: map[string][]byte{}}
 	left, told, err := a.visit()
 	if err != nil {
 		return nil, err
@@ -82,7 +98,48 @@ func Run(o Options) (*Report, error) {
 	o.Progress("reading the browser's own history")
 	b.Stop()
 	a.diskHistory(told)
+	for i := range a.r.Findings {
+		a.r.Findings[i].Allowed = slices.Contains(o.Allow, a.r.Findings[i].Check)
+	}
+	for _, caption := range captions {
+		if jpeg := a.shots[caption]; jpeg != nil {
+			a.r.Shots = append(a.r.Shots, Shot{caption, jpeg})
+		}
+	}
 	return a.r, nil
+}
+
+// The moments worth a photograph, in the order they are shown.
+const (
+	shotBefore = "Before the button is pressed"
+	shotSlow   = "After pressing it, while the next site is still loading"
+	shotBack   = "After pressing Back"
+	shotPhone  = "On a phone"
+)
+
+var captions = []string{shotBefore, shotSlow, shotBack, shotPhone}
+
+// photograph keeps a picture for the report. A picture that cannot be taken is
+// not worth stopping for.
+func (a *auditor) photograph(p *chrome.Page, caption string) {
+	if !a.o.Pictures {
+		return
+	}
+	if jpeg, err := p.Picture(); err == nil {
+		a.mu.Lock()
+		a.shots[caption] = jpeg
+		a.mu.Unlock()
+	}
+}
+
+// page opens a tab that is ready to visit the site.
+func (a *auditor) page(ctx *chrome.Context, dialog func(string)) (*chrome.Page, error) {
+	p, err := ctx.NewPage()
+	if err != nil {
+		return nil, err
+	}
+	p.OnDialog(dialog)
+	return p, p.SetCookies(a.o.URL, a.o.Cookies)
 }
 
 func (a *auditor) find(p *chrome.Page) (*spot, error) {
@@ -92,8 +149,8 @@ func (a *auditor) find(p *chrome.Page) (*spot, error) {
 	return s, err
 }
 
-func (a *auditor) open(p *chrome.Page, url string) error {
-	if err := p.Goto(url); err != nil {
+func (a *auditor) open(p *chrome.Page, address string) error {
+	if err := p.Goto(address); err != nil {
 		return err
 	}
 	time.Sleep(a.o.Settle)
@@ -128,13 +185,20 @@ func short(s string) string {
 	return s
 }
 
-var advice = regexp.MustCompile(`(?i)(incognito|inprivate|private (window|browsing|browser|tab)|(clear|delet|eras|remov)\w* (your |the |this |my )?(\w+ )?(browser |browsing |internet |web )?history)`)
+// advice matches a site telling its visitors about history or private windows.
+var advice = regexp.MustCompile(`(?i)(incognito|inprivate|inkognito|private (window|browsing|browser|tab)|(clear|delet|eras|remov)\w* (your |the |this |my )?(\w+ )?(browser |browsing |internet |web )?history` +
+	`|(navegaci[oó]n|ventana) (privada|de inc[oó]gnito)|modo (de )?inc[oó]gnito|(borr|elimin)\w* .{0,25}historial` + // Spanish
+	`|navigation priv[eé]e|(effac|supprim)\w* .{0,25}historique` + // French
+	`|(navega[cç][aã]o|janela) (an[oôó]nima|privada)|(limp|apag|elimin)\w* .{0,25}hist[oó]rico` + // Portuguese
+	`|private[snm]? (modus|fenster|surfen)|(browser)?verlauf .{0,20}l[oö]schen` + // German
+	`|navigazione (in incognito|anonima|privata)|(cancell|elimin)\w* .{0,25}cronologia` + // Italian
+	`|priv[eé](venster| browsen|navigatie)|geschiedenis .{0,20}(wissen|verwijderen))`) // Dutch
 
 // visit is the main pass: read a few pages, leave, and look at what is left.
 // It uses the browser's ordinary profile, the only one that keeps history.
 func (a *auditor) visit() (left, told bool, err error) {
 	ctx := a.b.DefaultContext()
-	p, err := ctx.NewPage()
+	p, err := a.page(ctx, nil)
 	if err != nil {
 		return false, false, err
 	}
@@ -232,6 +296,9 @@ func (a *auditor) visit() (left, told bool, err error) {
 		visited[here.URL] = true
 		origins[originOf(here.URL)] = true
 		told = told || advice.MatchString(here.Text)
+		if t := short(strings.TrimSpace(here.Title)); t != "" && !slices.Contains(a.titles, t) {
+			a.titles = append(a.titles, t)
+		}
 		if exit, err = a.find(p); err != nil {
 			return false, told, err
 		}
@@ -285,6 +352,7 @@ func (a *auditor) visit() (left, told bool, err error) {
 	leaving = true
 	start := time.Now()
 	mu.Unlock()
+	a.photograph(p, shotBefore)
 	if err := a.press(p, exit); err != nil {
 		return false, told, err
 	}
@@ -439,15 +507,20 @@ func (a *auditor) back(p *chrome.Page, entries []chrome.Entry, at int) error {
 	if err := p.Call("Page.navigateToHistoryEntry", chrome.M{"entryId": entries[nearest].ID}, nil); err != nil {
 		return err
 	}
-	var url string
+	var now string
 	returned := chrome.WaitFor(6*time.Second, func() bool {
-		return p.Eval("location.href", &url) == nil && sameSite(hostOf(url), a.host)
+		return p.Eval("location.href", &now) == nil && sameSite(hostOf(now), a.host)
 	})
 	if !returned {
 		a.r.add("back", Warn, "The site is listed in this tab's Back menu, though going back did not show it.",
 			"Leave with location.replace() so the entry is overwritten.", seen...)
 		return nil
 	}
+	chrome.WaitFor(3*time.Second, func() bool {
+		var ready bool
+		return p.Eval("document.readyState === 'complete'", &ready) == nil && ready
+	})
+	a.photograph(p, shotBack)
 	fix := "Leave with location.replace(), which overwrites the current entry."
 	summary := "Pressing Back brings the site straight back."
 	if at-nearest > 1 {
@@ -463,6 +536,11 @@ func (a *auditor) back(p *chrome.Page, entries []chrome.Entry, at int) error {
 func (a *auditor) referrer(p *chrome.Page) {
 	var ref string
 	if p.Eval("document.referrer", &ref) != nil {
+		return
+	}
+	if to, err := url.Parse(a.r.Destination); err == nil && strings.Contains(strings.ToLower(to.RawQuery), a.host) {
+		a.r.add("referrer", Warn, "The address it goes to has this site's name in it, where anyone can read it.",
+			"Link to a plain address, with no source or return address on the end.", short(a.r.Destination))
 		return
 	}
 	if sameSite(hostOf(ref), a.host) {
@@ -618,10 +696,15 @@ func (a *auditor) diskHistory(told bool) {
 		return
 	}
 	const fact = "The visit is in the browser's own history. No website can remove that."
+	var listed []string
+	for _, t := range a.titles {
+		listed = append(listed, "listed as: "+t)
+	}
 	if told {
-		a.r.add("history", Note, fact+" The site does tell visitors about it.", "")
+		a.r.add("history", Note, fact+" The site does tell visitors about it.",
+			"Plain page titles help too, since these are what the list shows.", listed...)
 		return
 	}
 	a.r.add("history", Warn, fact+" None of the pages visited say so.",
-		"Next to the button, explain private windows and how to clear history.")
+		"Next to the button, explain private windows and how to clear history. Plain page titles help too, since these are what the list shows.", listed...)
 }

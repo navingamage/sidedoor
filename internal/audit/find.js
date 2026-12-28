@@ -66,5 +66,5 @@
       covered = top.id ? `#${top.id}` : top.tagName.toLowerCase() + (top.classList[0] ? `.${top.classList[0]}` : '');
     }
   }
-  return { text: label(best), tag: best.tagName.toLowerCase(), href: best.href || '', x, y, inView, covered };
+  return { text: label(best), tag: best.tagName.toLowerCase(), href: best.href || '', x, y, w: r.width, h: r.height, inView, covered };
 }
