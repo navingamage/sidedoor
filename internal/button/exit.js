@@ -1,8 +1,12 @@
 /*
  * Quick exit, from sidedoor. MIT licence.
  *
+ * It looks for a link with the id quick-exit, such as
+ *
  *   <a id="quick-exit" href="https://www.example.com/weather" rel="noreferrer">Exit this site</a>
- *   <script src="/exit.js" defer></script>
+ *
+ * Put it in a file of its own with defer, or inline after the link. (No closing
+ * script tag may appear anywhere in here, or the inline copy would stop there.)
  *
  * The link works on its own if this file never loads. With it, pressing the
  * link (or Shift three times) also:

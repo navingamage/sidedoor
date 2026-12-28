@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,5 +119,31 @@ func TestReportsForOthers(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "(allowed)") || !strings.Contains(out.String(), "The button is on every page. 3 pages looked at.") {
 		t.Errorf("printed:\n%s", out.String())
+	}
+}
+
+// The printed button has to work pasted straight into a page, which is not how
+// the demo site loads it.
+func TestPrintedButton(t *testing.T) {
+	if _, err := chrome.Find(); err != nil {
+		t.Skip(err)
+	}
+	var snippet, errw strings.Builder
+	if code := run([]string{"button", "https://example.com/"}, &snippet, &errw); code != 0 {
+		t.Fatal(errw.String())
+	}
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "weather") }))
+	defer next.Close()
+	// The button only takes https addresses, and this one has to stay offline.
+	paste := strings.Replace(snippet.String(), "https://example.com/", strings.Replace(next.URL, "127.0.0.1", "localhost", 1), 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width"><title>Help</title><body>`+paste+
+			`<h1>Help</h1><p>Use a private window, or clear your history.</p>`)
+	}))
+	defer srv.Close()
+	var out strings.Builder
+	if code := run([]string{"check", srv.URL, "--strict"}, &out, &errw); code != 0 || strings.Contains(out.String(), "no keyboard shortcut") {
+		t.Errorf("exited %d:\n%s%s", code, out.String(), errw.String())
 	}
 }
