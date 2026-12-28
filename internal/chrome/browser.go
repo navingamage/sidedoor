@@ -78,7 +78,7 @@ func Launch(o Options) (*Browser, error) {
 		o.Path = p
 	}
 	if o.Timeout == 0 {
-		o.Timeout = 20 * time.Second
+		o.Timeout = 40 * time.Second
 	}
 	profile, err := os.MkdirTemp("", "chrome-profile-")
 	if err != nil {

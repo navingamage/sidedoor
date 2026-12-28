@@ -39,7 +39,7 @@ Flags for check and scan:
   --selector <css>   the exit button, when it cannot be guessed
   --cookie <n=v>     a cookie to arrive with, to get past a sign-in (repeatable)
   --settle <time>    pause after each page for late scripts (default 400ms)
-  --timeout <time>   longest wait for any one page (default 20s)
+  --timeout <time>   longest wait for any one page (default 40s)
   --json             print the report as JSON
   --show             open a real browser window and watch
 
@@ -133,7 +133,7 @@ func shared(fs *flag.FlagSet, o *audit.Options) (asJSON *bool) {
 	fs.StringVar(&o.Selector, "selector", "", "")
 	fs.Var((*list)(&o.Cookies), "cookie", "")
 	fs.DurationVar(&o.Settle, "settle", 400*time.Millisecond, "")
-	fs.DurationVar(&o.Browser.Timeout, "timeout", 20*time.Second, "")
+	fs.DurationVar(&o.Browser.Timeout, "timeout", 40*time.Second, "")
 	fs.BoolVar(&o.Browser.Show, "show", false, "")
 	return fs.Bool("json", false, "")
 }
