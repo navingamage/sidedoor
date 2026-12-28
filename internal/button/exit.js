@@ -9,6 +9,7 @@
  *   - blanks the page and the tab title before the next site has answered
  *   - overwrites the current Back entry
  *   - clears what script can reach: storage, databases, caches, cookies
+ *   - skips any "Leave site?" question a half-written form would ask
  *
  * Links between your own pages replace each other too, so a visit only ever
  * takes one place in the Back list. The cost is that Back leaves your site
@@ -30,6 +31,18 @@
 
   const quietly = async (work) => {
     try { await work(); } catch { /* blocked or unsupported: carry on leaving */ }
+  };
+
+  // The page may have added its handler long before this runs, so take away the
+  // two ways a handler has of asking.
+  const neverAsk = () => {
+    window.onbeforeunload = null;
+    try {
+      Object.defineProperties(BeforeUnloadEvent.prototype, {
+        preventDefault: { value: () => {} },
+        returnValue: { get: () => '', set: () => {} },
+      });
+    } catch { /* leave anyway */ }
   };
 
   const clear = () => Promise.all([
@@ -57,6 +70,7 @@
   const leave = async () => {
     if (leaving) return;
     leaving = true;
+    neverAsk();
     const to = button.href;
     const policy = document.createElement('meta');
     policy.name = 'referrer';

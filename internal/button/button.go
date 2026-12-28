@@ -1,7 +1,11 @@
 // Package button holds a quick exit script that passes this tool's own audit.
 package button
 
-import _ "embed"
+import (
+	_ "embed"
+	"fmt"
+	"html"
+)
 
 //go:embed exit.js
 var Script string
@@ -15,4 +19,6 @@ const CSS = `#quick-exit {
 }`
 
 // Markup is the link itself. It works with no script at all.
-const Markup = `<a id="quick-exit" href="%s" rel="noreferrer">Exit this site</a>`
+func Markup(to, words string) string {
+	return fmt.Sprintf(`<a id="quick-exit" href="%s" rel="noreferrer">%s</a>`, html.EscapeString(to), html.EscapeString(words))
+}
