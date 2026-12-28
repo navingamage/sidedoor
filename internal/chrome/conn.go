@@ -1,8 +1,8 @@
 // Package chrome drives a local Chrome over the DevTools protocol.
 //
 // It talks through --remote-debugging-pipe rather than the usual websocket.
-// Chrome reads commands on file descriptor 3 and writes replies on descriptor
-// 4, one JSON message per NUL byte. That needs nothing outside the standard
+// Chrome reads commands on one pipe and writes replies on another, one JSON
+// message per NUL byte. That needs nothing outside the standard
 // library, and it leaves no open port for another process to find.
 package chrome
 

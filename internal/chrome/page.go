@@ -225,6 +225,55 @@ func (p *Page) Press(key string, code int) error {
 	return p.Call("Input.dispatchKeyEvent", M{"type": "keyUp", "key": key, "code": name, "windowsVirtualKeyCode": code}, nil)
 }
 
+// Type inserts text into the focused element the way a keyboard or an input
+// method would, so length limits and scripts that watch typing both apply.
+func (p *Page) Type(text string) error {
+	return p.Call("Input.insertText", M{"text": text}, nil)
+}
+
+// SetCookies puts name=value pairs in place before a page is opened, to arrive
+// signed in.
+func (p *Page) SetCookies(url string, pairs []string) error {
+	var cookies []M
+	for _, c := range pairs {
+		name, value, ok := strings.Cut(c, "=")
+		if !ok || name == "" {
+			return fmt.Errorf("write the cookie as name=value, not %q", c)
+		}
+		cookies = append(cookies, M{"name": name, "value": value, "url": url})
+	}
+	if len(cookies) == 0 {
+		return nil
+	}
+	return p.Call("Network.setCookies", M{"cookies": cookies}, nil)
+}
+
+// OnDialog answers every alert, question and "Leave site?" box with yes, since
+// an open one stops the page. seen is told what kind each was.
+func (p *Page) OnDialog(seen func(kind string)) {
+	p.On("Page.javascriptDialogOpening", func(raw json.RawMessage) {
+		var e struct {
+			Type string `json:"type"`
+		}
+		json.Unmarshal(raw, &e)
+		if seen != nil {
+			seen(e.Type)
+		}
+		p.Call("Page.handleJavaScriptDialog", M{"accept": true}, nil)
+	})
+}
+
+// Picture returns the viewport as a small JPEG, for a report.
+func (p *Page) Picture() ([]byte, error) {
+	var out struct {
+		Data string `json:"data"`
+	}
+	if err := p.Call("Page.captureScreenshot", M{"format": "jpeg", "quality": 60}, &out); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(out.Data)
+}
+
 // Screenshot returns the viewport as a PNG.
 func (p *Page) Screenshot() ([]byte, error) {
 	var out struct {

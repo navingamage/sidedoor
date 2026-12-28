@@ -48,6 +48,18 @@ func Find() (string, error) {
 			}
 		}
 	}
+	if runtime.GOOS == "windows" {
+		for _, root := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("LocalAppData")} {
+			for _, app := range []string{`Google\Chrome`, `Chromium`, `Microsoft\Edge`, `BraveSoftware\Brave-Browser`} {
+				for _, exe := range []string{"chrome.exe", "msedge.exe", "brave.exe"} {
+					p := filepath.Join(root, app, "Application", exe)
+					if _, err := os.Stat(p); root != "" && err == nil {
+						return p, nil
+					}
+				}
+			}
+		}
+	}
 	for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"} {
 		if p, err := exec.LookPath(name); err == nil {
 			return p, nil
@@ -58,9 +70,6 @@ func Find() (string, error) {
 
 // Launch starts Chrome with an empty profile that is deleted on Close.
 func Launch(o Options) (*Browser, error) {
-	if runtime.GOOS == "windows" {
-		return nil, errors.New("Windows is not supported: Go cannot hand Chrome the pipe it needs there, so use WSL")
-	}
 	if o.Path == "" {
 		p, err := Find()
 		if err != nil {
@@ -100,8 +109,6 @@ func Launch(o Options) (*Browser, error) {
 	if runtime.GOOS == "linux" && (os.Geteuid() == 0 || os.Getenv("CI") != "") {
 		args = append(args, "--no-sandbox")
 	}
-	args = append(args, "about:blank")
-
 	fail := func(err error) (*Browser, error) {
 		os.RemoveAll(profile)
 		return nil, err
@@ -117,8 +124,10 @@ func Launch(o Options) (*Browser, error) {
 		return fail(err)
 	}
 	cmd := exec.Command(o.Path, args...)
-	cmd.ExtraFiles = []*os.File{childIn, childOut} // descriptors 3 and 4
-	err = cmd.Start()
+	if err = handOver(cmd, childIn, childOut); err == nil {
+		cmd.Args = append(cmd.Args, "about:blank")
+		err = cmd.Start()
+	}
 	childIn.Close()
 	childOut.Close()
 	if err != nil {
@@ -163,7 +172,7 @@ func (b *Browser) Close() {
 	}
 	// Chrome's helper processes can hold files open for a moment after the
 	// main process has gone.
-	for i := 0; i < 20; i++ {
+	for range 50 {
 		if os.RemoveAll(b.profile) == nil {
 			return
 		}
