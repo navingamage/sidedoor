@@ -25,7 +25,7 @@ func TestDemos(t *testing.T) {
 			"storage": audit.Warn, "referrer": audit.Warn, "script": audit.Warn, "trackers": audit.Note,
 			"keyboard": audit.Note, "history": audit.Warn,
 		},
-		"newtab": {"button": audit.Pass, "leaves": audit.Fail, "storage": audit.Pass, "trackers": audit.Pass, "reach": audit.Pass, "history": audit.Warn},
+		"newtab": {"script": audit.Pass, "button": audit.Pass, "leaves": audit.Fail, "storage": audit.Pass, "trackers": audit.Pass, "reach": audit.Pass, "history": audit.Warn},
 		// One replaced entry is not enough when three pages were read.
 		"covered": {"leaves": audit.Pass, "back": audit.Fail, "slow": audit.Warn, "reach": audit.Pass, "script": audit.Pass},
 		"safe": {

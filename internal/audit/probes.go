@@ -238,7 +238,14 @@ func (a *auditor) noScript(ctx *chrome.Context) ([]Finding, error) {
 	if err := a.press(p, s); err != nil {
 		return nil, err
 	}
-	if a.left(ctx, p, 4*time.Second) {
+	tabs := 1
+	responded := chrome.WaitFor(4*time.Second, func() bool {
+		if open, err := ctx.Targets(); err == nil {
+			tabs = len(open)
+		}
+		return tabs > 1 || a.left(ctx, p, 0)
+	})
+	if responded {
 		return []Finding{{Check: "script", Level: Pass, Summary: "Works before the page's scripts have loaded."}}, nil
 	}
 	return []Finding{{Check: "script", Level: Warn, Summary: "The button does nothing until the page's scripts have loaded.", Fix: fix}}, nil
@@ -263,7 +270,7 @@ func (a *auditor) keyboard(ctx *chrome.Context) ([]Finding, error) {
 			time.Sleep(80 * time.Millisecond)
 		}
 		if a.left(ctx, p, 1500*time.Millisecond) {
-			return []Finding{{Check: "keyboard", Level: Pass, Summary: "Pressing " + k.name + " also leaves the site."}}, nil
+			return []Finding{{Check: "keyboard", Level: Pass, Summary: "Pressing " + k.name + " three times also leaves the site."}}, nil
 		}
 		p.Close()
 	}
