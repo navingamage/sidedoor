@@ -34,6 +34,10 @@ func Text(w io.Writer, r *audit.Report, colour bool) {
 				continue
 			}
 			m := marks[l]
+			if f.Allowed && l != audit.Pass {
+				m.symbol, m.colour, f.Fix = "~", "\x1b[2m", ""
+				f.Summary += " (allowed)"
+			}
 			fmt.Fprintf(w, "\n  %s %s\n", paint(m.colour, m.symbol), wrap(f.Summary, 4))
 			for i, e := range f.Evidence {
 				if i == 6 {

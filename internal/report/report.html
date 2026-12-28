@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Quick exit check: {{.Report.URL}}</title>
+<style>
+:root { color-scheme: light dark; --line: #8884; --quiet: #777 }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem }
+h1 { font-size: 1.4rem; margin: 0; overflow-wrap: anywhere }
+.verdict { font-size: 1.15rem; margin: .3rem 0 2rem }
+ul { list-style: none; padding: 0; margin: 0 }
+.f { display: grid; grid-template-columns: 2rem 1fr; padding: .8rem 0; border-top: 1px solid var(--line) }
+.mark { font-weight: 700 }
+.fail .mark { color: #c62828 } .warn .mark { color: #b26a00 } .pass .mark { color: #2e7d32 }
+.f p { margin: 0 }
+.f .fix { margin-top: .3rem }
+.f li, .check { color: var(--quiet); font-size: .9rem; overflow-wrap: anywhere }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.5rem; margin: 2.5rem 0 }
+figure { margin: 0 }
+figure img { width: 100%; max-height: 26rem; object-fit: contain; object-position: top left; border: 1px solid var(--line); background: #fff }
+figcaption { font-weight: 600; margin-bottom: .4rem }
+footer { color: var(--quiet); font-size: .9rem; margin-top: 2rem }
+</style>
+</head>
+<body>
+<h1>{{.Report.URL}}</h1>
+<p class="verdict">{{.Summary}}</p>
+{{with .Report.Shots}}<div class="shots">
+{{range .}}<figure><figcaption>{{.Caption}}</figcaption><img src="{{picture .JPEG}}" alt="Screenshot: {{.Caption}}"></figure>
+{{end}}</div>{{end}}
+<ul>
+{{range .Rows}}<li class="f {{if .Allowed}}note{{else}}{{.Level}}{{end}}"><span class="mark" aria-label="{{.Level}}">{{.Mark}}</span><div>
+<p>{{.Summary}}{{if and .Allowed (ne .Level "pass")}} (allowed){{end}} <span class="check">{{.Check}}</span></p>
+{{with .Evidence}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with .Fix}}<p class="fix">{{.}}</p>{{end}}
+</div></li>
+{{end}}</ul>
+<footer>
+<p>A pass means the button does what a website is able to do. No website can clear the browser's own history or defeat monitoring software, so visitors who may be watched should use a device the other person has never touched.</p>
+<p>Made with <a href="https://github.com/navingamage/sidedoor">sidedoor</a>.</p>
+</footer>
+</body>
+</html>
