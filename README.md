@@ -80,7 +80,7 @@ analytics like any other.
 ## In CI
 
 ```yaml
-- uses: navingamage/sidedoor@v0.1.0
+- uses: navingamage/sidedoor@v0.1.1
   with:
     url: http://localhost:3000
     args: --strict --allow keyboard
