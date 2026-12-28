@@ -304,7 +304,7 @@ func (a *auditor) focus(ctx *chrome.Context) (Finding, error) {
 // site?" at that point, which keeps the page up until somebody answers.
 func (a *auditor) typed(ctx *chrome.Context) ([]Finding, error) {
 	asked := false
-	p, err := a.page(ctx, func(kind string) {
+	p, err := a.page(ctx, func(kind, _ string) {
 		a.mu.Lock()
 		asked = asked || kind == "beforeunload"
 		a.mu.Unlock()

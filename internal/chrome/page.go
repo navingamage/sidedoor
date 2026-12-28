@@ -249,15 +249,16 @@ func (p *Page) SetCookies(url string, pairs []string) error {
 }
 
 // OnDialog answers every alert, question and "Leave site?" box with yes, since
-// an open one stops the page. seen is told what kind each was.
-func (p *Page) OnDialog(seen func(kind string)) {
+// an open one stops the page. seen is told what kind each was and what it said.
+func (p *Page) OnDialog(seen func(kind, text string)) {
 	p.On("Page.javascriptDialogOpening", func(raw json.RawMessage) {
 		var e struct {
-			Type string `json:"type"`
+			Type    string `json:"type"`
+			Message string `json:"message"`
 		}
 		json.Unmarshal(raw, &e)
 		if seen != nil {
-			seen(e.Type)
+			seen(e.Type, e.Message)
 		}
 		p.Call("Page.handleJavaScriptDialog", M{"accept": true}, nil)
 	})

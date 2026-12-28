@@ -133,7 +133,7 @@ func (a *auditor) photograph(p *chrome.Page, caption string) {
 }
 
 // page opens a tab that is ready to visit the site.
-func (a *auditor) page(ctx *chrome.Context, dialog func(string)) (*chrome.Page, error) {
+func (a *auditor) page(ctx *chrome.Context, dialog func(kind, text string)) (*chrome.Page, error) {
 	p, err := ctx.NewPage()
 	if err != nil {
 		return nil, err
@@ -328,7 +328,7 @@ func (a *auditor) visit() (left, told bool, err error) {
 		a.r.add("button", Fail, fmt.Sprintf("%d of the %d pages visited had no exit button.", len(missing), len(a.r.Pages)),
 			"Put the button in the shared layout so no page can miss it.", missing...)
 	} else {
-		a.r.add("button", Pass, fmt.Sprintf("Found %q on all %d pages visited.", exit.Text, len(a.r.Pages)), "")
+		a.r.add("button", Pass, fmt.Sprintf("Found %q on %s.", exit.Text, pagesVisited(len(a.r.Pages))), "")
 	}
 	if exit == nil {
 		// The last page has no button, so go back to one that does.
@@ -707,4 +707,11 @@ func (a *auditor) diskHistory(told bool) {
 	}
 	a.r.add("history", Warn, fact+" None of the pages visited say so.",
 		"Next to the button, explain private windows and how to clear history. Plain page titles help too, since these are what the list shows.", listed...)
+}
+
+func pagesVisited(n int) string {
+	if n == 1 {
+		return "the one page visited"
+	}
+	return fmt.Sprintf("all %d pages visited", n)
 }
