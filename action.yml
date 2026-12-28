@@ -1,0 +1,35 @@
+name: Check the quick exit button
+description: Fails when a website's quick exit button does not hide the visit, or is missing from a page.
+branding:
+  icon: log-out
+  color: red
+inputs:
+  url:
+    description: Address of a running copy of the site
+    required: true
+  command:
+    description: check, or scan to look for the button on every page
+    default: check
+  args:
+    description: Extra flags, such as --strict --html report.html
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26"
+        cache: false
+    - name: Build sidedoor
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: go build -o "$RUNNER_TEMP/sidedoor" ./cmd/sidedoor
+    - name: Check
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        URL: ${{ inputs.url }}
+        ARGS: ${{ inputs.args }}
+      run: |
+        read -ra args <<< "$ARGS"
+        "$RUNNER_TEMP/sidedoor" "$COMMAND" "$URL" ${args[@]+"${args[@]}"}

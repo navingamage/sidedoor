@@ -52,6 +52,8 @@ served from the site's own domain will not be noticed.
 
 `document.referrer` is read on the destination. By default browsers send only
 the site's address and not the page's, which is enough to say where someone was.
+The destination's own address is read too, since some buttons add `?from=` and
+the site's name.
 
 ## script
 
@@ -63,5 +65,35 @@ before scripts arrive on a slow connection, when the button is already visible.
 The visit runs in an ordinary profile, because private windows do not write
 history. When the browser has closed, its History file is searched for the
 site's host. The finding is a warning when no page visited mentions private
-windows or clearing history, and a note when one does. The wording match is in
-English only, so on a site in another language read this one with care.
+windows or clearing history, and a note when one does. The wording is matched in English,
+French, Spanish, Portuguese, German, Italian and Dutch, so on a site in another
+language read this one with care. The titles listed are the ones the browser
+shows in its history.
+
+## asks
+
+The first page with a text box gets one letter typed into it, and then the
+button is pressed. Forms often ask "Leave site?" once something is half written.
+The question is answered yes so that the visit can finish, and it is reported as
+a failure, because the page stays on screen until somebody answers.
+
+Only the pages that were visited are tried. If the form is deeper in the site,
+start the check there.
+
+## size
+
+The button is measured on the phone-sized screen. The limit is 44 by 44 CSS
+pixels, from the Web Content Accessibility Guidelines.
+
+## focus
+
+Tab is pressed up to 60 times from the top of the first page. Reaching the
+button within five is a pass, later is a note, and never is a warning.
+
+## scan
+
+`sidedoor scan` starts from one page and follows links on the same site, along
+with every address in `/sitemap.xml`. The same page under two addresses is
+counted twice if the address differs by more than its fragment. A page counts as
+covered when a button is found on it. Whether that button works is a question
+for `sidedoor check`.

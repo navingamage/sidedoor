@@ -7,19 +7,23 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        go: ["1.26"]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-go@v5
         with:
-          go-version: ${{ matrix.go }}
-          cache: true
+          go-version: "1.26"
 
       - name: Check formatting
+        if: runner.os == 'Linux'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -32,7 +36,34 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test -race -coverprofile=coverage.out ./...
+        run: go test -race ./...
 
       - name: Build
         run: go build ./...
+
+  # Uses the action the way another project would, on a page made from the
+  # button this repository prints.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: Serve a page with the printed button
+        run: |
+          mkdir site
+          { echo '<!doctype html><meta name="viewport" content="width=device-width"><title>Help</title>'
+            go run ./cmd/sidedoor button https://example.com/
+            echo '<h1>Help</h1><p>Use a private window, or clear your history.</p>'; } > site/index.html
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory site &
+          for i in $(seq 20); do curl -sf localhost:8080 > /dev/null && break; sleep 0.5; done
+      - uses: ./
+        with:
+          url: http://localhost:8080/
+          args: --strict --html report.html
+      - uses: ./
+        with:
+          command: scan
+          url: http://localhost:8080/
+      - run: test -s report.html
