@@ -1,0 +1,5 @@
+/dist/
+/sidedoor
+*.test
+coverage.out
+.DS_Store
